@@ -12,12 +12,37 @@ const NOTICE = /^(Rate limit reached|Invalid API key|Couldn't reach|Model connec
 // per keystroke, never on its own schedule. Each call sends the current
 // code, any error from the last run, and a trimmed slice of recent chat
 // history — not the full session.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
 export default function TutorChat({ lastRun, filename, code }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [listening, setListening] = useState(false);
   const follow = useStickToBottom(messages);
-  const lastSentCode = useRef(null); // lets the server tell the tutor whether the code changed since its last reply
+  const lastSentCode = useRef(null);
+  const srRef = useRef(null);
+
+  const toggleMic = () => {
+    if (!SR) return;
+    if (listening) {
+      srRef.current?.stop();
+      return;
+    }
+    const sr = new SR();
+    sr.continuous = false;
+    sr.interimResults = false;
+    sr.lang = "en-US";
+    srRef.current = sr;
+    sr.onresult = (e) => {
+      const text = e.results[0][0].transcript;
+      setInput((prev) => (prev ? prev + " " + text : text));
+    };
+    sr.onerror = () => setListening(false);
+    sr.onend = () => setListening(false);
+    sr.start();
+    setListening(true);
+  };
 
   const send = async ({ trigger, question = null }) => {
     if (sending) return;
@@ -83,14 +108,27 @@ export default function TutorChat({ lastRun, filename, code }) {
         <div className="chat-actions-row">
           <button className="check-code-btn" onClick={() => send({ trigger: "check" })} disabled={sending}>Check my code</button>
         </div>
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && send({ trigger: "manual", question: input })}
-          placeholder="Ask the tutor…"
-          aria-label="Ask the tutor"
-          disabled={sending}
-        />
+        <div className="chat-input-wrap">
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && send({ trigger: "manual", question: input })}
+            placeholder="Ask the tutor…"
+            aria-label="Ask the tutor"
+            disabled={sending}
+          />
+          {SR && (
+            <button
+              className={`mic-btn${listening ? " mic-btn--active" : ""}`}
+              onClick={toggleMic}
+              disabled={sending}
+              aria-label={listening ? "Stop recording" : "Speak your question"}
+              title={listening ? "Stop recording" : "Speak your question"}
+            >
+              {listening ? "⏹" : "🎙"}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
