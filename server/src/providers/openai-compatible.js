@@ -12,6 +12,17 @@
 // read files itself. A disclosed tradeoff, not a hidden limitation.
 const MAX_TOOL_ROUNDS = 3;
 
+// OpenAI-compatible APIs may return message.content as a plain string, as
+// null (when the model only wants to call a tool), or — in newer Mistral
+// and other provider releases — as an array of content parts:
+// [{type:"text",text:"..."},...]. Normalise all three to a string.
+function msgText(content) {
+  if (!content) return "";
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.filter((p) => p?.type === "text").map((p) => p.text ?? "").join("");
+  return "";
+}
+
 // Ollama's default context window is 4,096 tokens regardless of what the
 // model supports. Tu-Torus's system prompt alone is ~3,800 tokens, so Ollama
 // silently drops the front of the context on almost every request. The
@@ -132,8 +143,9 @@ export async function* chat({ tools, runTool, toolNote = "", noToolNote = "", re
     if (!calls.length || lastRound) {
       // Never finish silently: if the tool rounds end without any text,
       // answer the plain way instead.
-      if (!msg?.content?.trim()) { yield { type: "fallback", reason: "empty" }; return yield* streamChat(plain); }
-      const verdict = review?.(msg.content, { ran, results });
+      const text = msgText(msg?.content);
+      if (!text.trim()) { yield { type: "fallback", reason: "empty" }; return yield* streamChat(plain); }
+      const verdict = review?.(text, { ran, results });
       if (verdict === "run" && !required && !lastRound) { required = requireRun = true; continue; }
       if (verdict && verdict !== "run" && !askedAgain && !lastRound) {
         askedAgain = true;
@@ -144,7 +156,7 @@ export async function* chat({ tools, runTool, toolNote = "", noToolNote = "", re
         yield { type: "fallback", reason: verdict === "run" ? "needed a run" : "asked again" };
         return yield* streamChat(plain);
       }
-      yield { type: "text", text: msg.content };
+      yield { type: "text", text };
       yield { type: "done", usage: null };
       return;
     }
