@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, dialog } = require("electron");
+const { app, BrowserWindow, shell, dialog, session } = require("electron");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 const http = require("node:http");
@@ -90,6 +90,14 @@ function waitForServer(timeoutMs = 20000) {
 
 app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return;
+
+  // Allow microphone access for the Web Speech API (voice input in the tutor
+  // chat). Electron denies all permission requests by default; this grants
+  // only microphone, for the app's own renderer, and nothing else.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+    callback(permission === "microphone");
+  });
+
   PORT = await choosePort();
   startServer();
   try {
