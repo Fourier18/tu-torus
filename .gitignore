@@ -12,6 +12,7 @@ server/test/cases/heldout/
 server/test/.tutor-api-key*
 server/test/_notes-1.0.5.mjs
 server/ts-types/
+server/vendor/
 tools/
 .claude/
 

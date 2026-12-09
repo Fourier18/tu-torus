@@ -1,6 +1,28 @@
 import { useRef, useState } from "react";
 import { formatReply } from "./chat-format";
 import useStickToBottom from "./useStickToBottom";
+import { startRecording } from "./mic";
+
+// Drawn in the button's text color, so they follow the theme.
+const MicIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4" />
+  </svg>
+);
+const StopIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+);
+
+const METER_BARS = 24;
+const SILENCE = 0.005; // sound level under which a recording holds no speech
+const joinText = (a, b) => [a.trim(), b.trim()].filter(Boolean).join(" ");
+
+async function wordsIn(wav) {
+  const res = await fetch("/api/transcribe", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data.text;
+}
 
 const HISTORY_KEEP = 6; // trimmed — last few turns only, not the full session
 // The server's own notices (rate limit, bad key, connection failures) arrive
@@ -12,40 +34,72 @@ const NOTICE = /^(Rate limit reached|Invalid API key|Couldn't reach|Model connec
 // per keystroke, never on its own schedule. Each call sends the current
 // code, any error from the last run, and a trimmed slice of recent chat
 // history — not the full session.
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-
 export default function TutorChat({ lastRun, filename, code }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
-  const [listening, setListening] = useState(false);
+  const [mic, setMic] = useState("idle"); // idle | recording | transcribing
+  const [micError, setMicError] = useState("");
   const follow = useStickToBottom(messages);
   const lastSentCode = useRef(null);
-  const srRef = useRef(null);
+  const recording = useRef(null); // { rec, base, heard }
+  const meter = useRef(null);
 
-  const toggleMic = () => {
-    if (!SR) return;
-    if (listening) {
-      srRef.current?.stop();
-      return;
+  // The newest sound level goes in at the right; the rest scroll left.
+  const showLevel = (level) => {
+    if (recording.current && level > SILENCE) recording.current.heard = true;
+    const bars = meter.current?.children;
+    if (!bars) return;
+    for (let i = 0; i < bars.length - 1; i++) bars[i].style.height = bars[i + 1].style.height;
+    bars[bars.length - 1].style.height = `${Math.min(18, 3 + level * 120)}px`;
+  };
+
+  const finishRecording = async () => {
+    const current = recording.current;
+    if (!current) return;
+    recording.current = null;
+    setMic("transcribing");
+    try {
+      const wav = await current.rec.stop();
+      const text = current.heard ? await wordsIn(wav) : "";
+      if (text) setInput(joinText(current.base, text));
+      else setMicError("No words heard. Try again.");
+    } catch (err) {
+      setMicError(err.message || "Voice input failed.");
     }
-    const sr = new SR();
-    sr.continuous = false;
-    sr.interimResults = false;
-    sr.lang = "en-US";
-    srRef.current = sr;
-    sr.onresult = (e) => {
-      const text = e.results[0][0].transcript;
-      setInput((prev) => (prev ? prev + " " + text : text));
-    };
-    sr.onerror = () => setListening(false);
-    sr.onend = () => setListening(false);
-    sr.start();
-    setListening(true);
+    setMic("idle");
+  };
+
+  // Words appear in the box while the learner talks; stopping does a final
+  // pass over the whole recording.
+  const showWordsLive = async (current) => {
+    while (recording.current === current) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (recording.current !== current || !current.heard) continue;
+      try {
+        const wav = await current.rec.snapshot();
+        if (!wav) continue;
+        const text = await wordsIn(wav);
+        if (recording.current === current && text) setInput(joinText(current.base, text));
+      } catch { /* the final pass reports any real problem */ }
+    }
+  };
+
+  const toggleMic = async () => {
+    if (mic === "recording") return finishRecording();
+    setMicError("");
+    try {
+      const rec = await startRecording({ onLevel: showLevel, onLimit: finishRecording });
+      recording.current = { rec, base: input, heard: false };
+      setMic("recording");
+      showWordsLive(recording.current);
+    } catch (err) {
+      setMicError(`Microphone unavailable (${err.name}).`);
+    }
   };
 
   const send = async ({ trigger, question = null }) => {
-    if (sending) return;
+    if (sending || (trigger === "manual" && mic !== "idle")) return;
     if (trigger === "manual" && !question?.trim()) return;
 
     const history = messages
@@ -56,7 +110,7 @@ export default function TutorChat({ lastRun, filename, code }) {
     if (trigger === "manual") setMessages((m) => [...m, { role: "user", text: question }]);
     else if (trigger === "check") setMessages((m) => [...m, { role: "user", text: "Check my code" }]);
 
-    setInput("");
+    if (trigger === "manual") setInput(""); // "Check my code" leaves unsent text in the box
     setSending(true);
 
     try {
@@ -109,26 +163,38 @@ export default function TutorChat({ lastRun, filename, code }) {
           <button className="check-code-btn" onClick={() => send({ trigger: "check" })} disabled={sending}>Check my code</button>
         </div>
         <div className="chat-input-wrap">
-          <input
+          <textarea
+            rows={1}
+            className={mic === "idle" ? undefined : "chat-dictating"}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && send({ trigger: "manual", question: input })}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.shiftKey) return;
+              e.preventDefault();
+              send({ trigger: "manual", question: input });
+            }}
             placeholder="Ask the tutor…"
             aria-label="Ask the tutor"
+            readOnly={mic !== "idle"}
             disabled={sending}
           />
-          {SR && (
-            <button
-              className={`mic-btn${listening ? " mic-btn--active" : ""}`}
-              onClick={toggleMic}
-              disabled={sending}
-              aria-label={listening ? "Stop recording" : "Speak your question"}
-              title={listening ? "Stop recording" : "Speak your question"}
-            >
-              {listening ? "⏹" : "🎙"}
-            </button>
-          )}
+          <button
+            className={`mic-btn${mic === "recording" ? " mic-btn--active" : ""}`}
+            onClick={toggleMic}
+            disabled={sending || mic === "transcribing"}
+            aria-label={mic === "recording" ? "Stop recording" : "Speak your question"}
+            title={mic === "recording" ? "Stop recording" : "Speak your question"}
+          >
+            {mic === "recording" ? <StopIcon /> : mic === "transcribing" ? "…" : <MicIcon />}
+          </button>
         </div>
+        <div className="mic-status" role="status" hidden={mic === "idle"}>
+          {mic === "recording" ? <><span className="mic-dot" /> Recording</> : "Writing it out…"}
+          <div className="mic-meter" ref={meter} aria-hidden="true" hidden={mic !== "recording"}>
+            {Array.from({ length: METER_BARS }, (_, i) => <span key={i} />)}
+          </div>
+        </div>
+        {micError && <div className="chat-system" role="status">{micError}</div>}
       </div>
     </div>
   );

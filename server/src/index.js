@@ -14,6 +14,7 @@ import { LANGUAGES } from "./languages.js";
 import { isAllowedRequest, safeFileName } from "./security.js";
 import { checkForUpdate } from "./updates.js";
 import { createReplyTidier } from "./reply-tidy.js";
+import { transcribe } from "./transcribe.js";
 
 const PROJECT_DIR = WORKSPACE_DIR;
 
@@ -116,6 +117,17 @@ app.get("/api/settings", async (_req, res) => res.json(await getPublicSettings()
 app.post("/api/settings", async (req, res) => {
   const { key, value } = req.body;
   res.json(await setSetting(key, value));
+});
+
+// The tutor chat's mic button: a WAV recording in, its words out.
+app.post("/api/transcribe", express.raw({ type: "audio/wav", limit: "10mb" }), async (req, res) => {
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: "No recording received." });
+  try {
+    res.json({ text: await transcribe(req.body) });
+  } catch (err) {
+    console.error("TRANSCRIBE ERROR:", err);
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // Fires only on a typed question or the "Check my code" button — never on

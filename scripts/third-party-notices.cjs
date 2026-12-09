@@ -116,6 +116,9 @@ code.
 
 ${text("emscripten-LICENSE.txt")}`);
 
+block("Voice input — whisper.cpp and ggml (MIT License)", text("whisper.cpp-LICENSE.txt"));
+block("Voice input — Whisper base.en speech model by OpenAI (MIT License)", text("openai-whisper-LICENSE.txt"));
+
 // ---------------------------------------------------------------- Part 2
 section("PART 2 — PACKAGES (npm)");
 out.push("Every npm package shipped in the app's server folder and in the editor bundle,", "with the license files each package includes.", "");

@@ -237,7 +237,7 @@ async function* streamChat({ systemPrompt, history = [], userContent, baseUrl, a
         if (payload === "[DONE]") continue;
         try {
           const chunk = JSON.parse(payload);
-          const text = chunk.choices?.[0]?.delta?.content;
+          const text = msgText(chunk.choices?.[0]?.delta?.content);
           if (text) { said = true; yield { type: "text", text }; }
         } catch { /* a malformed chunk shouldn't kill the whole stream */ }
       }
