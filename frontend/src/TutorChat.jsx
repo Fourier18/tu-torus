@@ -74,7 +74,7 @@ export default function TutorChat({ lastRun, filename, code }) {
   // pass over the whole recording.
   const showWordsLive = async (current) => {
     while (recording.current === current) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await new Promise((resolve) => setTimeout(resolve, 200));
       if (recording.current !== current || !current.heard) continue;
       try {
         const wav = await current.rec.snapshot();

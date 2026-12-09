@@ -6,6 +6,7 @@
 
 /* Forest Green — dark, deep greens */
 [data-theme="forest"] {
+  color-scheme: dark;
   --bg: #13201a;
   --panel-bg: #182a21;
   --border: #2a4033;
@@ -20,6 +21,7 @@
 
 /* Azure Night — dark navy with bright blue */
 [data-theme="azure-night"] {
+  color-scheme: dark;
   --bg: #0d1b2e;
   --panel-bg: #12233a;
   --border: #1f3656;
@@ -62,6 +64,7 @@
 
 /* Plum Midnight — dark, violet */
 [data-theme="plum-midnight"] {
+  color-scheme: dark;
   --bg: #1c1524;
   --panel-bg: #231a2e;
   --border: #3a2c4a;

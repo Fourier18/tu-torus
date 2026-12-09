@@ -2,6 +2,7 @@
    this is that file. Same token names as theme.css, dark values, activated
    by data-theme="dark" on the root element. No component touched to add it. */
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #1a1a1e;
   --panel-bg: #212126;
   --border: #33333a;

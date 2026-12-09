@@ -8,7 +8,7 @@ export async function startRecording({ onLevel, onLimit }) {
   const recorder = new MediaRecorder(stream);
   const chunks = [];
   recorder.ondataavailable = (e) => chunks.push(e.data);
-  recorder.start(500);
+  recorder.start(250);
 
   const meterCtx = new AudioContext();
   const analyser = meterCtx.createAnalyser();
